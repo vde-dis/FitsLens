@@ -15,6 +15,7 @@ constexpr size_t kCard = 80;
 constexpr int kMaxHeaderBlocks = 2000;  // ~200 000 cartes : largement suffisant
 constexpr int kMaxHdus = 32;
 constexpr int64_t kMaxDim = 1 << 20;
+constexpr int64_t kMaxNaxis = 999;      // limite de la norme FITS
 
 using KeyMap = std::map<std::string, std::string>;
 
@@ -70,6 +71,8 @@ bool toDouble(const KeyMap& k, const char* key, double& out) {
 bool toInt(const KeyMap& k, const char* key, int64_t& out) {
     double d;
     if (!toDouble(k, key, d)) return false;
+    // Hors de la plage int64, llround n'est pas défini : on ignore la valeur.
+    if (!(d > -9.0e18 && d < 9.0e18)) return false;
     out = static_cast<int64_t>(std::llround(d));
     return true;
 }
@@ -91,6 +94,13 @@ bool readHeaderKeys(ByteSource& src, uint64_t offset, KeyMap& keys, uint64_t& da
         }
     }
     return false;
+}
+
+// Multiplication sans débordement : retourne false si le résultat dépasse UINT64_MAX.
+bool mulChecked(uint64_t a, uint64_t b, uint64_t& out) {
+    if (a != 0 && b > UINT64_MAX / a) return false;
+    out = a * b;
+    return true;
 }
 
 bool validBayer(const std::string& p) {
@@ -165,14 +175,20 @@ bool findImageHeader(ByteSource& src, Header& out, std::string* err) {
         toInt(keys, "NAXIS", naxis);
         toInt(keys, "PCOUNT", pcount);
         toInt(keys, "GCOUNT", gcount);
+        // Un NAXIS aberrant ferait tourner la boucle ci-dessous indéfiniment.
+        if (naxis < 0 || naxis > kMaxNaxis) {
+            setErr(err, "NAXIS invalide");
+            return false;
+        }
         int64_t naxes[3] = {0, 0, 0};
         uint64_t nelem = naxis > 0 ? 1 : 0;
+        bool sizeOk = true;
         for (int64_t i = 0; i < naxis; ++i) {
             int64_t n = 0;
             std::string k = "NAXIS" + std::to_string(i + 1);
             toInt(keys, k.c_str(), n);
             if (i < 3) naxes[i] = n;
-            nelem *= uint64_t(std::max<int64_t>(n, 0));
+            if (!mulChecked(nelem, uint64_t(std::max<int64_t>(n, 0)), nelem)) sizeOk = false;
         }
 
         bool isImageHdu = hdu == 0 || upper(keys["XTENSION"]) == "IMAGE";
@@ -208,8 +224,18 @@ bool findImageHeader(ByteSource& src, Header& out, std::string* err) {
             return true;
         }
 
-        uint64_t bytes = uint64_t(std::abs(bitpix) / 8) * uint64_t(std::max<int64_t>(gcount, 1)) *
-                         (uint64_t(std::max<int64_t>(pcount, 0)) + nelem);
+        // Taille des données du HDU à sauter. Si elle déborde, le fichier est incohérent :
+        // on s'arrête plutôt que de lire à un offset arbitraire.
+        uint64_t bytes = 0;
+        const uint64_t pc = uint64_t(std::max<int64_t>(pcount, 0));
+        sizeOk = sizeOk && nelem <= UINT64_MAX - pc &&
+                 mulChecked(uint64_t(bitpix < 0 ? -bitpix : bitpix) / 8, pc + nelem, bytes) &&
+                 mulChecked(bytes, uint64_t(std::max<int64_t>(gcount, 1)), bytes) &&
+                 bytes <= UINT64_MAX - kBlock - dataOffset;
+        if (!sizeOk) {
+            setErr(err, "taille de HDU invalide");
+            return false;
+        }
         offset = dataOffset + (bytes + kBlock - 1) / kBlock * kBlock;
     }
     setErr(err, "aucune image trouvee");

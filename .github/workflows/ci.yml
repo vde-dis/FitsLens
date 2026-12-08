@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows (DLL, CLI, installeur)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Compilation
+        run: |
+          # Pas de -G : CMake prend la version de Visual Studio installée sur le runner
+          # (windows-latest fournit VS 2026, pas VS 2022).
+          cmake -S . -B build -A x64
+          cmake --build build --config Release
+
+      - name: Tests du coeur
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Rendu des echantillons (direct et via l'objet COM)
+        shell: pwsh
+        run: |
+          python -m pip install --quiet numpy
+          python tests\make_samples.py
+          New-Item -ItemType Directory -Force out | Out-Null
+          foreach ($f in Get-ChildItem tests\samples) {
+            build\Release\fitslens_cli.exe $f.FullName "out\$($f.Name).png" 256
+            if ($LASTEXITCODE -ne 0) { throw "echec : $($f.Name)" }
+            build\Release\fitslens_cli.exe $f.FullName "out\$($f.Name).dll.png" 256 --dll build\Release\fitslens.dll
+            if ($LASTEXITCODE -ne 0) { throw "echec via la DLL : $($f.Name)" }
+          }
+
+      - name: Installeur
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q installer\fitslens.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC a echoue" }
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: fitslens-windows
+          path: |
+            build/Release/fitslens.dll
+            build/Release/fitslens_cli.exe
+            dist/*.exe
+            out/*.png
+
+  sanitizers:
+    name: Linux (ASan + UBSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Compilation et tests
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug \
+                -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -g"
+          cmake --build build -j
+          ctest --test-dir build --output-on-failure
+
+  fuzz:
+    name: Fuzzing (libFuzzer, 2 min)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Compilation du fuzzer
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++ \
+                -DFITSLENS_FUZZ=ON \
+                -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
+          cmake --build build -j --target fuzz_render core_tests
+      - name: Fuzzing
+        run: |
+          mkdir -p corpus
+          build/core_tests --write-seeds corpus
+          build/fuzz_render corpus -dict=tests/fits.dict -max_total_time=120 -timeout=5 -max_len=65536
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: fuzz-crash
+          path: |
+            crash-*
+            timeout-*
+            oom-*

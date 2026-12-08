@@ -7,7 +7,7 @@
 ## Why FitsLens?
 
 - 🎯 **One job, done well**: showing FITS thumbnails. No viewer, no processing, no extra menus: FitsLens plugs into Explorer and stays out of your way.
-- ⚡ **Fast**: only the rows and columns needed for the thumbnail are read. A raw frame of several tens of MB shows up without loading the whole file into memory.
+- ⚡ **Fast**: only the rows needed for the thumbnail are read. A raw frame of several tens of MB shows up without loading the whole file into memory.
 - 🪶 **Very lightweight**: a DLL of about 190 KB, about 1,000 lines of C++.
 - 📦 **No dependencies**: no CFITSIO, no .NET, no Python, no Visual C++ redistributable. The FITS reader is built in and the C++ runtime is statically linked.
 - 🔓 **No admin rights needed**: the installer installs for the current user and can be uninstalled from "Installed apps".
@@ -75,6 +75,16 @@ For a silent installation, pass `/VERYSILENT` to the installer.
 The executable is not signed: on first launch, Windows SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**.
 
 ## Tests
+
+Automated tests of the FITS reader and the rendering (no dependencies, also run on Linux):
+
+```bat
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Every push and pull request runs the GitHub Actions workflow (`.github/workflows/ci.yml`): Windows build of the DLL, CLI and installer, rendering of the sample files, tests under AddressSanitizer/UndefinedBehaviorSanitizer on Linux, and two minutes of fuzzing of the reader with libFuzzer (`tests/fuzz_render.cpp`).
+
+Visual check:
 
 ```bat
 python tests\make_samples.py

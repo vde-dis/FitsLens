@@ -80,7 +80,10 @@ std::wstring extKey(const wchar_t* ext, bool sysAssoc) {
 
 HRESULT registerServer(HKEY classes, bool machine) {
     wchar_t path[MAX_PATH];
-    if (!GetModuleFileNameW(g_hInst, path, MAX_PATH)) return HRESULT_FROM_WIN32(GetLastError());
+    const DWORD len = GetModuleFileNameW(g_hInst, path, MAX_PATH);
+    if (len == 0) return HRESULT_FROM_WIN32(GetLastError());
+    // Chemin tronqué : ne pas enregistrer un chemin faux.
+    if (len >= MAX_PATH) return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
 
     const std::wstring clsidKey = std::wstring(L"CLSID\\") + kClsidString;
     HRESULT hr = setString(classes, clsidKey, nullptr, kFriendlyName);

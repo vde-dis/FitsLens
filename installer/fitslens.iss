@@ -40,26 +40,38 @@ Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: "{#BuildDir}\fitslens.dll"; DestDir: "{app}"; Flags: ignoreversion
-
-[Run]
-; DllInstall(user) : enregistrement dans HKCU, sans élévation.
-Filename: "{sys}\regsvr32.exe"; Parameters: "/s /n /i:user ""{app}\fitslens.dll"""; Flags: runhidden waituntilterminated
+; uninsrestartdelete : si un dllhost.exe tient encore la DLL, elle est supprimée au redémarrage.
+Source: "{#BuildDir}\fitslens.dll"; DestDir: "{app}"; Flags: ignoreversion uninsrestartdelete
 
 [UninstallRun]
 Filename: "{sys}\regsvr32.exe"; Parameters: "/s /u /n /i:user ""{app}\fitslens.dll"""; Flags: runhidden waituntilterminated; RunOnceId: "UnregisterFitsLens"
+
+[CustomMessages]
+fr.RegisterFailed=L'enregistrement du gestionnaire de vignettes a échoué (code %1). Les vignettes FITS ne s'afficheront pas.
+en.RegisterFailed=Registering the thumbnail handler failed (code %1). FITS thumbnails will not be shown.
 
 [Messages]
 fr.FinishedLabel=Les vignettes des fichiers FITS (.fits, .fit, .fts) sont activées.%n%nOuvrez un dossier d'images en affichage « Grandes icônes » pour les voir.
 en.FinishedLabel=Thumbnails for FITS files (.fits, .fit, .fts) are now enabled.%n%nOpen an image folder in "Large icons" view to see them.
 
 [Code]
-// Migration depuis la version 1.0.0, publiée sous le nom « FitsThumbs ».
+// Enregistrement de la DLL après copie, et migration depuis la version 1.0.0
+// publiée sous le nom « FitsThumbs ».
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   OldDir: String;
   ResultCode: Integer;
 begin
+  // DllInstall(user) : enregistrement dans HKCU, sans élévation. Le code retour
+  // est vérifié pour ne pas annoncer « vignettes activées » après un échec.
+  if CurStep = ssPostInstall then
+  begin
+    if not Exec(ExpandConstant('{sys}\regsvr32.exe'),
+                '/s /n /i:user "' + ExpandConstant('{app}\fitslens.dll') + '"',
+                '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+      SuppressibleMsgBox(FmtMessage(CustomMessage('RegisterFailed'), [IntToStr(ResultCode)]),
+                         mbError, MB_OK, IDOK);
+  end;
   if CurStep = ssInstall then
   begin
     OldDir := ExpandConstant('{localappdata}\Programs\FitsThumbs');

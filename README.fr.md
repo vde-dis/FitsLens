@@ -7,7 +7,7 @@
 ## Pourquoi FitsLens ?
 
 - 🎯 **Une seule fonction, bien faite** : afficher les vignettes FITS. Pas de visionneuse, pas de traitement, pas de menu en plus : FitsLens s'intègre à l'Explorateur et se fait oublier.
-- ⚡ **Rapide** : seules les lignes et colonnes utiles à la vignette sont lues. Une brute de plusieurs dizaines de Mo s'affiche sans charger le fichier entier en mémoire.
+- ⚡ **Rapide** : seules les lignes utiles à la vignette sont lues. Une brute de plusieurs dizaines de Mo s'affiche sans charger le fichier entier en mémoire.
 - 🪶 **Ultra léger** : une DLL d'environ 190 Ko, environ 1 000 lignes de C++.
 - 📦 **Zéro dépendance** : ni CFITSIO, ni .NET, ni Python, ni redistribuable Visual C++. Le lecteur FITS est intégré et le runtime C++ est lié statiquement.
 - 🔓 **Sans droits administrateur** : l'installeur s'installe pour l'utilisateur courant et se désinstalle depuis « Applications installées ».
@@ -75,6 +75,16 @@ Pour une installation sans fenêtre, passez `/VERYSILENT` à l'installeur.
 L'exécutable n'est pas signé : au premier lancement, Windows SmartScreen affiche « Windows a protégé votre ordinateur ». Il faut cliquer sur **Informations complémentaires** puis **Exécuter quand même**.
 
 ## Tests
+
+Tests automatiques du lecteur FITS et du rendu (sans dépendance, exécutables aussi sous Linux) :
+
+```bat
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Chaque push et chaque pull request lancent le workflow GitHub Actions (`.github/workflows/ci.yml`) : compilation Windows de la DLL, de l'outil en ligne de commande et de l'installeur, rendu des fichiers d'exemple, tests sous AddressSanitizer/UndefinedBehaviorSanitizer sous Linux et deux minutes de fuzzing du lecteur avec libFuzzer (`tests/fuzz_render.cpp`).
+
+Contrôle visuel :
 
 ```bat
 python tests\make_samples.py
